@@ -1,0 +1,710 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== USER & AUTHENTICATION ====================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String?
+  image         String?
+  role          UserRole  @default(MEMBER)
+  phone         String?
+  hourlyRate    Float?    @default(0)
+  capacity      Int       @default(160) // Monthly hours capacity
+  skills        String[]
+  isActive      Boolean   @default(true)
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  ownedProjects    Project[]      @relation("ProjectOwner")
+  teamMemberships  TeamMember[]
+  assignedTasks    Task[]         @relation("TaskAssignee")
+  createdTasks     Task[]         @relation("TaskCreator")
+  timeEntries      TimeEntry[]
+  comments         Comment[]
+  notifications    Notification[]
+  accounts         Account[]
+  sessions         Session[]
+  uploadedFiles    File[]
+  activityLogs     ActivityLog[]
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  MEMBER
+  CLIENT
+}
+
+// ==================== CLIENTS ====================
+
+model Client {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  phone        String?
+  company      String?
+  address      String?
+  city         String?
+  country      String   @default("Pakistan")
+  ntn          String?  // Tax number for Pakistan
+  industry     String?
+  notes        String?
+  portalAccess Boolean  @default(false)
+  portalToken  String?  @unique
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  projects     Project[]
+  contacts     ClientContact[]
+  invoices     Invoice[]
+
+  @@map("clients")
+}
+
+model ClientContact {
+  id        String   @id @default(cuid())
+  clientId  String
+  name      String
+  email     String
+  phone     String?
+  role      String?
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@map("client_contacts")
+}
+
+// ==================== PROJECTS ====================
+
+model Project {
+  id                 String            @id @default(cuid())
+  name               String
+  description        String?           @db.Text
+  clientId           String?
+  ownerId            String
+  status             ProjectStatus     @default(PLANNING)
+  type               ProjectType       @default(CUSTOM)
+  methodology        ProjectMethodology @default(AGILE)
+  priority           Priority          @default(MEDIUM)
+
+  // Dates
+  startDate          DateTime?
+  endDate            DateTime?
+  actualEndDate      DateTime?
+
+  // Budget & Billing
+  budget             Float?
+  currency           String            @default("PKR")
+  billingType        BillingType       @default(FIXED)
+  hourlyRate         Float?
+
+  // Work Settings
+  workDays           String[]          @default(["MON", "TUE", "WED", "THU", "FRI", "SAT"])
+  dailyHours         Int               @default(8)
+  bufferPercentage   Int               @default(10)
+
+  // Health & Progress
+  healthScore        Int               @default(100)
+  progressPercentage Float             @default(0)
+
+  // Metadata
+  color              String            @default("#3B82F6")
+  isArchived         Boolean           @default(false)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  // Relations
+  client             Client?           @relation(fields: [clientId], references: [id])
+  owner              User              @relation("ProjectOwner", fields: [ownerId], references: [id])
+  teamMembers        TeamMember[]
+  phases             Phase[]
+  tasks              Task[]
+  milestones         Milestone[]
+  timeEntries        TimeEntry[]
+  files              File[]
+  comments           Comment[]
+  risks              Risk[]
+  invoices           Invoice[]
+  activityLogs       ActivityLog[]
+  deliverables       Deliverable[]
+  customFields       ProjectCustomField[]
+
+  @@map("projects")
+}
+
+model TeamMember {
+  id          String   @id @default(cuid())
+  projectId   String
+  userId      String
+  role        String   @default("Member")
+  allocation  Int      @default(100) // Percentage allocation
+  hourlyRate  Float?   // Override user's default rate
+  joinedAt    DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@map("team_members")
+}
+
+model ProjectCustomField {
+  id        String @id @default(cuid())
+  projectId String
+  name      String
+  value     String
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_custom_fields")
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  CANCELLED
+  ARCHIVED
+}
+
+enum ProjectType {
+  WEBSITE
+  MOBILE_APP
+  ECOMMERCE
+  BRANDING
+  MARKETING
+  CONSULTING
+  SOFTWARE
+  CUSTOM
+}
+
+enum ProjectMethodology {
+  WATERFALL
+  AGILE
+  KANBAN
+  HYBRID
+}
+
+enum BillingType {
+  FIXED
+  HOURLY
+  MILESTONE
+  RETAINER
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+// ==================== PHASES & SPRINTS ====================
+
+model Phase {
+  id          String      @id @default(cuid())
+  projectId   String
+  name        String
+  description String?
+  order       Int         @default(0)
+  startDate   DateTime?
+  endDate     DateTime?
+  status      PhaseStatus @default(PENDING)
+  goals       String[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks      Task[]
+  milestones Milestone[]
+
+  @@map("phases")
+}
+
+enum PhaseStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  SKIPPED
+}
+
+// ==================== TASKS ====================
+
+model Task {
+  id              String     @id @default(cuid())
+  projectId       String
+  phaseId         String?
+  parentTaskId    String?
+  assigneeId      String?
+  creatorId       String
+
+  // Basic Info
+  title           String
+  description     String?    @db.Text
+  status          TaskStatus @default(TODO)
+  priority        Priority   @default(MEDIUM)
+
+  // Dates
+  startDate       DateTime?
+  dueDate         DateTime?
+  completedAt     DateTime?
+
+  // Time Tracking
+  estimatedHours  Float?
+  actualHours     Float      @default(0)
+
+  // Organization
+  order           Int        @default(0)
+  tags            String[]
+  isBillable      Boolean    @default(true)
+
+  // Metadata
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  // Relations
+  project         Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  phase           Phase?     @relation(fields: [phaseId], references: [id])
+  assignee        User?      @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  creator         User       @relation("TaskCreator", fields: [creatorId], references: [id])
+  parentTask      Task?      @relation("Subtasks", fields: [parentTaskId], references: [id])
+  subtasks        Task[]     @relation("Subtasks")
+  timeEntries     TimeEntry[]
+  comments        Comment[]
+  files           File[]
+  checklists      ChecklistItem[]
+  dependencies    TaskDependency[] @relation("DependentTask")
+  dependentOn     TaskDependency[] @relation("BlockingTask")
+
+  @@map("tasks")
+}
+
+model ChecklistItem {
+  id          String   @id @default(cuid())
+  taskId      String
+  title       String
+  isCompleted Boolean  @default(false)
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@map("checklist_items")
+}
+
+model TaskDependency {
+  id              String         @id @default(cuid())
+  dependentTaskId String
+  blockingTaskId  String
+  type            DependencyType @default(FINISH_TO_START)
+
+  dependentTask Task @relation("DependentTask", fields: [dependentTaskId], references: [id], onDelete: Cascade)
+  blockingTask  Task @relation("BlockingTask", fields: [blockingTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([dependentTaskId, blockingTaskId])
+  @@map("task_dependencies")
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  REVIEW
+  DONE
+  CANCELLED
+}
+
+enum DependencyType {
+  FINISH_TO_START
+  START_TO_START
+  FINISH_TO_FINISH
+  START_TO_FINISH
+}
+
+// ==================== MILESTONES ====================
+
+model Milestone {
+  id           String          @id @default(cuid())
+  projectId    String
+  phaseId      String?
+  name         String
+  description  String?
+  dueDate      DateTime
+  completedAt  DateTime?
+  status       MilestoneStatus @default(PENDING)
+  deliverables String[]
+  isInvoiceable Boolean        @default(false)
+  invoicePercentage Float?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  phase   Phase?  @relation(fields: [phaseId], references: [id])
+
+  @@map("milestones")
+}
+
+enum MilestoneStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  MISSED
+}
+
+// ==================== TIME TRACKING ====================
+
+model TimeEntry {
+  id          String    @id @default(cuid())
+  userId      String
+  projectId   String
+  taskId      String?
+
+  // Time Data
+  startTime   DateTime
+  endTime     DateTime?
+  duration    Int       // Duration in minutes
+
+  // Details
+  description String?
+  isBillable  Boolean   @default(true)
+  isApproved  Boolean   @default(false)
+
+  // Timer State
+  isRunning   Boolean   @default(false)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task    Task?   @relation(fields: [taskId], references: [id])
+
+  @@map("time_entries")
+}
+
+// ==================== DELIVERABLES ====================
+
+model Deliverable {
+  id          String             @id @default(cuid())
+  projectId   String
+  name        String
+  description String?
+  status      DeliverableStatus  @default(PENDING)
+  dueDate     DateTime?
+  submittedAt DateTime?
+  approvedAt  DateTime?
+  feedback    String?            @db.Text
+  version     Int                @default(1)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  files   File[]
+
+  @@map("deliverables")
+}
+
+enum DeliverableStatus {
+  PENDING
+  IN_PROGRESS
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REVISION_REQUESTED
+}
+
+// ==================== FILES ====================
+
+model File {
+  id            String   @id @default(cuid())
+  name          String
+  originalName  String
+  mimeType      String
+  size          Int
+  url           String
+
+  // Relations
+  projectId     String?
+  taskId        String?
+  deliverableId String?
+  uploaderId    String
+
+  // Metadata
+  version       Int      @default(1)
+  isPublic      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  project     Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task        Task?        @relation(fields: [taskId], references: [id])
+  deliverable Deliverable? @relation(fields: [deliverableId], references: [id])
+  uploader    User         @relation(fields: [uploaderId], references: [id])
+
+  @@map("files")
+}
+
+// ==================== COMMENTS ====================
+
+model Comment {
+  id        String   @id @default(cuid())
+  content   String   @db.Text
+  userId    String
+
+  // Polymorphic relations
+  projectId String?
+  taskId    String?
+
+  // Mentions
+  mentions  String[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task    Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@map("comments")
+}
+
+// ==================== RISKS ====================
+
+model Risk {
+  id          String     @id @default(cuid())
+  projectId   String
+  title       String
+  description String?    @db.Text
+  probability RiskLevel  @default(MEDIUM)
+  impact      RiskLevel  @default(MEDIUM)
+  status      RiskStatus @default(IDENTIFIED)
+  mitigation  String?    @db.Text
+  ownerId     String?
+  reviewDate  DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("risks")
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum RiskStatus {
+  IDENTIFIED
+  ANALYZING
+  MITIGATING
+  MONITORING
+  RESOLVED
+  ACCEPTED
+}
+
+// ==================== INVOICES ====================
+
+model Invoice {
+  id           String        @id @default(cuid())
+  invoiceNumber String       @unique
+  projectId    String
+  clientId     String
+
+  // Amounts
+  subtotal     Float
+  tax          Float         @default(0)
+  discount     Float         @default(0)
+  total        Float
+  currency     String        @default("PKR")
+
+  // Status & Dates
+  status       InvoiceStatus @default(DRAFT)
+  issueDate    DateTime      @default(now())
+  dueDate      DateTime
+  paidDate     DateTime?
+
+  // Details
+  notes        String?       @db.Text
+  items        Json          // Array of invoice line items
+
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id])
+  client  Client  @relation(fields: [clientId], references: [id])
+
+  @@map("invoices")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  VIEWED
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+// ==================== NOTIFICATIONS ====================
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  TASK_COMPLETED
+  TASK_OVERDUE
+  COMMENT_ADDED
+  MENTION
+  MILESTONE_REACHED
+  PROJECT_UPDATE
+  APPROVAL_REQUIRED
+  INVOICE_SENT
+  PAYMENT_RECEIVED
+  SYSTEM
+}
+
+// ==================== ACTIVITY LOGS ====================
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  projectId  String?
+  entityType String
+  entityId   String
+  action     String
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  user    User?    @relation(fields: [userId], references: [id])
+  project Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("activity_logs")
+}
+
+// ==================== AUTOMATIONS ====================
+
+model Automation {
+  id         String           @id @default(cuid())
+  name       String
+  trigger    AutomationTrigger
+  conditions Json?
+  actions    Json
+  isActive   Boolean          @default(true)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  @@map("automations")
+}
+
+enum AutomationTrigger {
+  TASK_CREATED
+  TASK_COMPLETED
+  TASK_OVERDUE
+  MILESTONE_REACHED
+  PROJECT_STATUS_CHANGE
+  TIME_LOGGED
+  FILE_UPLOADED
+  COMMENT_ADDED
+  SCHEDULED
+}
+
+// ==================== PROJECT TEMPLATES ====================
+
+model ProjectTemplate {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  type        ProjectType
+  phases      Json     // Array of phase templates
+  tasks       Json     // Array of task templates
+  estimatedHours Int
+  isPublic    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("project_templates")
+}
+
+// ==================== HOLIDAYS ====================
+
+model Holiday {
+  id      String   @id @default(cuid())
+  name    String
+  date    DateTime
+  country String   @default("Pakistan")
+  isRecurring Boolean @default(false)
+
+  @@map("holidays")
+}
